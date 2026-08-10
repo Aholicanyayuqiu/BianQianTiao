@@ -2,9 +2,16 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-// 暴露给渲染进程的最小窗口控制 API（上下文隔离，安全）
 contextBridge.exposeInMainWorld('electronAPI', {
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
-  close: () => ipcRenderer.send('win:close')
+  close: () => ipcRenderer.send('win:close'),
+
+  // 桌面端壁纸文件存储
+  saveWallpaper: (dataUrl, nameHint) => ipcRenderer.invoke('wallpaper:save', dataUrl, nameHint),
+  deleteWallpaper: (id) => ipcRenderer.invoke('wallpaper:delete', id),
+  listWallpapers: () => ipcRenderer.invoke('wallpaper:list'),
+
+  // 托盘触发新建便签
+  onTrayNewNote: (callback) => ipcRenderer.on('tray:new-note', () => callback())
 });

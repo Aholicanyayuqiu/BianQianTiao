@@ -1,15 +1,19 @@
 # 便签条 · 二次元风格便签
 
-一个可自定义背景的、方便的二次元风格便签软件。提供**纯网页版**（双击 `index.html` 即用）与 **Electron 桌面版**（可打包为独立 `.exe`，无边框窗口、自带最小化/最大化/关闭）。
+一个可自定义背景的、方便的二次元风格便签软件。提供**纯网页版**（双击 `index.html` 即用）与 **Electron 桌面版**（可打包为独立 `.exe`）。
 
 ## ✨ 功能特性
 
 - **自由便签**：可拖拽到任意位置、点击直接编辑文字、6 种马卡龙色随心切换
 - **信纸模式**：整页网格分格，像在信纸上一样连续书写，适合长文记录
-- **自定义背景**：5 种预设马卡龙色一键切换，也可上传你喜欢的二次元壁纸
+- **自定义背景**：5 种预设马卡龙色一键切换，支持上传多张二次元壁纸并随时切换
+- **桌面版壁纸库**：多张壁纸不塞 localStorage，直接存到本机用户目录，突破 5MB 限制
+- **拖拽上传**：直接把图片拖进窗口即可设为壁纸
+- **画面调节**：背景模糊、明暗遮罩、填充/适应/平铺三种铺法
 - **动态粒子**：樱花飘落 / 星星闪烁，把氛围感拉满（也可关闭）
 - **文件夹管理**：左侧层级目录树，逐级展开收起，分类管理不同主题的便签
-- **自动保存**：所有内容存于浏览器 `localStorage`，关掉再开数据都在
+- **系统托盘常驻**：关闭窗口后回到托盘，双击托盘图标随时唤醒；支持开机自启
+- **自动保存**：网页版存浏览器 `localStorage`，桌面版存本机，关掉再开数据都在
 
 ## 🚀 使用方法
 
@@ -38,11 +42,21 @@ npm start        # 启动桌面应用（开发预览）
 
 **打包为 Windows 独立应用：**
 
+由于本机 GitHub 直连超时，打包时必须用国内镜像并指向已下载的 Electron 二进制：
+
 ```bash
+# PowerShell
+$env:ELECTRON_OVERRIDE_DIST_PATH = "$PWD\node_modules\electron\dist"
+$env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
+npm run pack
+
+# Git Bash
+ELECTRON_OVERRIDE_DIST_PATH="$PWD/node_modules/electron/dist" \
+ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" \
 npm run pack
 ```
 
-打包完成后，在 `dist/便签条-win32-x64/` 目录下会生成 `BianQianTiao.exe`，双击即可使用。
+打包完成后，在 `dist/便签条-win32-x64/` 目录下会生成 `便签条.exe`，双击即可使用。
 （`node_modules/`、`dist/` 已在 `.gitignore` 中排除，不会进入版本库。）
 
 ## ⌨️ 快捷键
@@ -62,9 +76,11 @@ npm run pack
 ```
 便签条/
 ├── index.html    # 主程序（单文件应用，网页版 / 桌面版共用）
-├── main.js       # Electron 主进程（创建窗口、注册协议、窗口控件 IPC）
-├── preload.js    # Electron 预加载脚本（暴露窗口控制 API）
+├── main.js       # Electron 主进程（窗口、托盘、协议、壁纸文件存储）
+├── preload.js    # Electron 预加载脚本（暴露桌面 API）
 ├── package.json  # 桌面版依赖与打包脚本
+├── assets/       # 应用图标（PNG + ICO + 托盘图标）
+├── tools/        # 图标生成脚本（Node 内置模块，无依赖）
 ├── README.md     # 项目说明
 └── .gitignore
 ```
@@ -81,7 +97,6 @@ npm run pack
 
 - 导出 / 导入便签数据为 JSON 或图片
 - 便签提醒 / 待办功能
-- 系统托盘常驻、开机自启
 - 更多二次元主题、字体与装饰元素
 
 ---

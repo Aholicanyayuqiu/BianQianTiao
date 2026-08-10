@@ -9,7 +9,9 @@
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:hidden;height:100vh;color:#444}
 
-#bg-layer{position:fixed;inset:0;z-index:0;background:#FBEAF0;transition:background .4s ease;background-size:cover;background-position:center}
+#bg-wrap{position:fixed;inset:0;z-index:0;overflow:hidden}
+#bg-layer{position:absolute;inset:-8px;background:#FBEAF0;transition:background .4s ease;background-size:cover;background-position:center;transform:scale(1.05)}
+#bg-dim{position:absolute;inset:0;background:rgba(255,255,255,0);transition:background .3s ease}
 #particle-canvas{position:fixed;inset:0;z-index:1;pointer-events:none}
 
 #app{position:relative;z-index:2;display:flex;height:100vh}
@@ -86,7 +88,21 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
 .upload-btn input{display:none}
 .clear-btn{background:none;border:none;color:#aaa;font-size:12px;cursor:pointer;padding:4px;margin-left:8px}
 .clear-btn:hover{color:#D4537E}
+.wallpaper-list{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;max-height:180px;overflow-y:auto;padding-right:2px}
+.wp-thumb{position:relative;height:56px;border-radius:8px;background-size:cover;background-position:center;cursor:pointer;border:2px solid rgba(0,0,0,.08);transition:transform .12s,box-shadow .12s}
+.wp-thumb:hover{transform:scale(1.03)}
+.wp-thumb.active{border-color:#993556;box-shadow:0 0 0 1px #D4537E}
+.wp-thumb .wp-del{position:absolute;top:2px;right:2px;width:16px;height:16px;border:none;background:rgba(255,255,255,.85);border-radius:50%;font-size:11px;color:#D4537E;cursor:pointer;display:none;align-items:center;justify-content:center;line-height:1;padding:0}
+.wp-thumb:hover .wp-del{display:flex}
+.wp-thumb.empty{display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.03);color:#bbb;font-size:18px;border-style:dashed}
+.wp-tip{font-size:11px;color:#999;margin-bottom:8px;line-height:1.4}
+.slider-row{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px;color:#666}
+.slider-row input[type=range]{flex:1;accent-color:#D4537E}
+.slider-row span{width:30px;text-align:right;font-variant-numeric:tabular-nums}
 .particle-options{display:flex;gap:7px}
+#drag-overlay{position:fixed;inset:0;z-index:2001;background:rgba(212,83,126,.18);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center;pointer-events:none;border:4px dashed #D4537E}
+#drag-overlay.show{display:flex}
+#drag-overlay .drag-text{color:#993556;font-size:18px;font-weight:600;background:rgba(255,255,255,.85);padding:14px 28px;border-radius:14px;box-shadow:0 4px 20px rgba(0,0,0,.1)}
 .particle-option{padding:7px 14px;border:1px solid rgba(0,0,0,.08);border-radius:8px;background:rgba(255,255,255,.5);cursor:pointer;font-size:13px;color:#666;transition:all .12s}
 .particle-option.active{border-color:#D4537E;color:#993556;background:rgba(212,83,126,.06)}
 .particle-option:hover{border-color:rgba(212,83,126,.3)}
@@ -119,9 +135,12 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
 </style>
 </head>
 <body>
-<div id="bg-layer"></div>
+<div id="bg-wrap">
+  <div id="bg-layer"></div>
+  <div id="bg-dim"></div>
+</div>
 <canvas id="particle-canvas"></canvas>
-
+<div id="drag-overlay"><div class="drag-text">拖入图片设为壁纸</div></div>
 <div id="app">
   <aside id="sidebar">
     <div id="sidebar-header">
@@ -172,9 +191,22 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
     <div class="bg-swatch" data-color="#E6F1FB" style="background:#E6F1FB"></div>
   </div>
   <div class="panel-divider"></div>
-  <div class="panel-label">自定义壁纸</div>
-  <label class="upload-btn">上传图片<input type="file" id="bg-upload" accept="image/*"></label>
+  <div class="panel-label">我的壁纸库</div>
+  <div class="wp-tip">点击切换，悬停删除；可直接拖拽图片到窗口上传。</div>
+  <div class="wallpaper-list" id="wallpaper-list"></div>
+  <label class="upload-btn">上传图片<input type="file" id="bg-upload" accept="image/*" multiple></label>
   <button class="clear-btn" id="clear-bg-image">清除壁纸</button>
+  <div class="panel-divider"></div>
+  <div class="panel-label">画面调节</div>
+  <div class="slider-row" title="防止背景太花哨影响便签阅读"><span>模糊</span><input type="range" id="bg-blur" min="0" max="24" value="0"><span id="bg-blur-val">0</span></div>
+  <div class="slider-row" title="提亮或压暗背景"><span>遮罩</span><input type="range" id="bg-dim-slider" min="0" max="80" value="0"><span id="bg-dim-val">0</span></div>
+  <div class="slider-row"><span>铺法</span>
+    <select id="bg-fit" style="flex:1;padding:4px 6px;border:1px solid rgba(0,0,0,.1);border-radius:6px;font-size:12px;color:#666;outline:none">
+      <option value="cover">填充</option>
+      <option value="contain">适应</option>
+      <option value="tile">平铺</option>
+    </select>
+  </div>
 </div>
 
 <div class="dropdown-panel" id="particle-panel">
@@ -235,7 +267,7 @@ function makeDefaultData(){
       {id:f3,name:'灵感收集',parentId:null,expanded:false,notes:[],letterContent:''}
     ],
     currentFolderId:f1,
-    settings:{bgColor:'#FBEAF0',bgImage:null,particle:'sakura',viewMode:'sticky',sidebarCollapsed:false}
+    settings:{bgColor:'#FBEAF0',bgImage:null,wallpapers:[],activeWallpaper:null,blur:0,dim:0,fit:'cover',particle:'sakura',viewMode:'sticky',sidebarCollapsed:false}
   };
 }
 
@@ -252,6 +284,17 @@ function load(){
       if(!data.settings.viewMode)data.settings.viewMode='sticky';
       if(!data.settings.particle)data.settings.particle='sakura';
       if(data.settings.sidebarCollapsed===undefined)data.settings.sidebarCollapsed=false;
+      if(!data.settings.wallpapers)data.settings.wallpapers=[];
+      if(data.settings.blur===undefined)data.settings.blur=0;
+      if(data.settings.dim===undefined)data.settings.dim=0;
+      if(!data.settings.fit)data.settings.fit='cover';
+      // 旧版单张 bgImage 迁移到壁纸库
+      if(data.settings.bgImage&&!data.settings.migratedBgImage){
+        data.settings.wallpapers.push({id:'legacy-'+genId(),src:data.settings.bgImage,name:'旧壁纸'});
+        data.settings.activeWallpaper=data.settings.wallpapers[data.settings.wallpapers.length-1].id;
+        data.settings.bgImage=null;
+        data.settings.migratedBgImage=true;
+      }
     }else{data=makeDefaultData();save()}
   }catch(e){data=makeDefaultData();save()}
 }
@@ -415,30 +458,128 @@ function deleteNote(id){
     setTimeout(function(){f.notes=f.notes.filter(function(n){return n.id!==id});save();renderNotes()},200)}
 }
 
+function isDesktop(){return !!(window.electronAPI&&window.electronAPI.saveWallpaper)}
+
 function applyBg(){
-  var bg=$('bg-layer');
-  if(data.settings.bgImage){bg.style.background='url('+data.settings.bgImage+') center/cover no-repeat'}
-  else{bg.style.background=data.settings.bgColor||'#FBEAF0'}
+  var bg=$('bg-layer'),dim=$('bg-dim');
+  var wp=data.settings.activeWallpaper?findWallpaper(data.settings.activeWallpaper):null;
+  if(wp&&wp.src){
+    var fit=data.settings.fit||'cover';
+    var size=fit==='tile'?'auto':fit;
+    var repeat=fit==='tile'?'repeat':'no-repeat';
+    bg.style.background='url("'+wp.src+'") center/'+size+' '+repeat;
+  }else{
+    bg.style.background=data.settings.bgColor||'#FBEAF0';
+  }
+  bg.style.filter='blur('+(data.settings.blur||0)+'px)';
+  var d=(data.settings.dim||0)/100;
+  dim.style.background='rgba(255,255,255,'+d+')';
 }
-function setBgColor(c){data.settings.bgColor=c;data.settings.bgImage=null;save();applyBg();updateBgSwatches()}
+function setBgColor(c){
+  data.settings.bgColor=c;data.settings.activeWallpaper=null;save();
+  applyBg();updateBgSwatches();renderWallpaperList();
+}
 function updateBgSwatches(){
-  document.querySelectorAll('.bg-swatch').forEach(function(s){s.classList.toggle('active',s.dataset.color===data.settings.bgColor&&!data.settings.bgImage)});
+  document.querySelectorAll('.bg-swatch').forEach(function(s){s.classList.toggle('active',s.dataset.color===data.settings.bgColor&&!data.settings.activeWallpaper)});
 }
-function handleBgUpload(e){
-  var file=e.target.files[0];if(!file)return;
-  var reader=new FileReader();
-  reader.onload=function(ev){
+function findWallpaper(id){return data.settings.wallpapers.filter(function(w){return w.id===id})[0]}
+
+function addWallpaper(src,name){
+  var id=genId();
+  data.settings.wallpapers.push({id:id,src:src,name:name||'壁纸'});
+  data.settings.activeWallpaper=id;
+  save();applyBg();updateBgSwatches();renderWallpaperList();
+}
+
+function compressImage(dataUrl,quality,maxW){
+  return new Promise(function(resolve,reject){
     var img=new Image();
     img.onload=function(){
-      var cv=document.createElement('canvas');var maxW=1920;var sc=Math.min(1,maxW/img.width);
+      var cv=document.createElement('canvas');var sc=Math.min(1,maxW/img.width);
       cv.width=img.width*sc;cv.height=img.height*sc;
       cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
-      try{data.settings.bgImage=cv.toDataURL('image/jpeg',.82);save();applyBg();updateBgSwatches()}
-      catch(err){alertModal('图片太大，请换一张试试')}
+      resolve(cv.toDataURL('image/jpeg',quality));
     };
-    img.src=ev.target.result;
-  };
-  reader.readAsDataURL(file);e.target.value='';
+    img.onerror=function(){reject(new Error('图片加载失败'))};
+    img.src=dataUrl;
+  });
+}
+
+function handleBgUpload(e){
+  var files=e.target.files;if(!files||!files.length)return;
+  processFiles(Array.prototype.slice.call(files));
+  e.target.value='';
+}
+
+function processFiles(files){
+  files.forEach(function(file){
+    var reader=new FileReader();
+    reader.onload=function(ev){
+      var dataUrl=ev.target.result;
+      if(isDesktop()){
+        // 桌面端先压缩再交给主进程保存为文件
+        compressImage(dataUrl,0.82,1920).then(function(jpg){
+          window.electronAPI.saveWallpaper(jpg,file.name).then(function(res){
+            if(res.error){alertModal('保存壁纸失败：'+res.error);return}
+            addWallpaper(res.url,res.id);
+          });
+        }).catch(function(err){alertModal('图片处理失败：'+err.message)});
+      }else{
+        // 网页端直接塞 base64，为防止 localStorage 爆，压缩更狠且限制数量
+        compressImage(dataUrl,0.68,1280).then(function(jpg){
+          addWallpaper(jpg,file.name);
+        }).catch(function(err){alertModal('图片处理失败：'+err.message)});
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function deleteWallpaper(id,event){
+  if(event)event.stopPropagation();
+  var wp=findWallpaper(id);if(!wp)return;
+  if(isDesktop()){
+    window.electronAPI.deleteWallpaper(id).then(function(res){
+      if(res.error)console.warn('删除文件失败',res.error);
+    });
+  }
+  data.settings.wallpapers=data.settings.wallpapers.filter(function(w){return w.id!==id});
+  if(data.settings.activeWallpaper===id){data.settings.activeWallpaper=null;}
+  save();applyBg();updateBgSwatches();renderWallpaperList();
+}
+
+function renderWallpaperList(){
+  var list=$('wallpaper-list');list.innerHTML='';
+  data.settings.wallpapers.forEach(function(wp){
+    var el=document.createElement('div');
+    el.className='wp-thumb'+(wp.id===data.settings.activeWallpaper?' active':'');
+    el.style.backgroundImage='url("'+wp.src+'")';
+    el.title=wp.name||'';
+    el.onclick=function(){data.settings.activeWallpaper=wp.id;save();applyBg();updateBgSwatches();renderWallpaperList();};
+    var del=document.createElement('button');del.className='wp-del';del.innerHTML='×';del.title='删除';
+    del.onclick=function(e){deleteWallpaper(wp.id,e)};
+    el.appendChild(del);list.appendChild(el);
+  });
+  // 占位"+"提示
+  if(data.settings.wallpapers.length===0){
+    var empty=document.createElement('div');empty.className='wp-thumb empty';empty.innerHTML='+';empty.title='暂无壁纸，点击上传或拖拽图片到窗口';
+    empty.onclick=function(){$('bg-upload').click()};
+    list.appendChild(empty);
+  }
+}
+
+function updateBgControls(){
+  $('bg-blur').value=data.settings.blur||0;
+  $('bg-blur-val').textContent=data.settings.blur||0;
+  $('bg-dim-slider').value=data.settings.dim||0;
+  $('bg-dim-val').textContent=data.settings.dim||0;
+  $('bg-fit').value=data.settings.fit||'cover';
+}
+
+function bindBgControls(){
+  $('bg-blur').oninput=function(){data.settings.blur=parseInt(this.value);$('bg-blur-val').textContent=data.settings.blur;save();applyBg()};
+  $('bg-dim-slider').oninput=function(){data.settings.dim=parseInt(this.value);$('bg-dim-val').textContent=data.settings.dim;save();applyBg()};
+  $('bg-fit').onchange=function(){data.settings.fit=this.value;save();applyBg()};
 }
 
 function initParticles(){
@@ -551,8 +692,10 @@ function setupDropdowns(){
   });
   document.querySelectorAll('.bg-swatch').forEach(function(s){s.onclick=function(){setBgColor(s.dataset.color)}});
   $('bg-upload').onchange=handleBgUpload;
-  $('clear-bg-image').onclick=function(){data.settings.bgImage=null;save();applyBg();updateBgSwatches()};
+  $('clear-bg-image').onclick=function(){data.settings.activeWallpaper=null;save();applyBg();updateBgSwatches();renderWallpaperList();};
   document.querySelectorAll('.particle-option').forEach(function(o){o.onclick=function(){setParticle(o.dataset.particle)}});
+  bindBgControls();
+  setupDragUpload();
 }
 
 function init(){
@@ -560,8 +703,8 @@ function init(){
   if(data.folders.length===0){var f={id:genId(),name:'我的便签',parentId:null,expanded:true,notes:[],letterContent:''};data.folders.push(f);data.currentFolderId=f.id;save()}
   if(!data.currentFolderId||!getCurrentFolder()){data.currentFolderId=data.folders[0].id;save()}
 
-  renderTree();renderNotes();updateFolderName();applyBg();updateBgSwatches();initParticles();applyViewMode();
-  setupSidebar();setupDropdowns();setupLetterSave();
+  renderTree();renderNotes();updateFolderName();applyBg();updateBgSwatches();renderWallpaperList();updateBgControls();initParticles();applyViewMode();
+  setupSidebar();setupDropdowns();setupLetterSave();setupTrayListener();
   document.querySelectorAll('.particle-option').forEach(function(o){o.classList.toggle('active',o.dataset.particle===data.settings.particle)});
   document.querySelectorAll('.view-toggle button').forEach(function(b){b.onclick=function(){switchView(b.dataset.mode)}});
   $('add-note-btn').onclick=addNote;
@@ -576,6 +719,21 @@ function init(){
     if(data.settings.viewMode==='letter'){var f=getCurrentFolder();if(f){f.letterContent=$('letter-content').innerHTML}}
     save();
   });
+}
+
+function setupDragUpload(){
+  var ov=$('drag-overlay'),timer=null;
+  function show(){ov.classList.add('show');clearTimeout(timer);timer=setTimeout(function(){ov.classList.remove('show')},1200)}
+  window.addEventListener('dragenter',function(e){e.preventDefault();show()});
+  window.addEventListener('dragover',function(e){e.preventDefault();});
+  window.addEventListener('dragleave',function(e){if(e.relatedTarget===null)ov.classList.remove('show')});
+  window.addEventListener('drop',function(e){e.preventDefault();ov.classList.remove('show');var files=e.dataTransfer.files;if(files&&files.length){processFiles(Array.prototype.slice.call(files));$('bg-panel').classList.add('show');}});
+}
+
+function setupTrayListener(){
+  if(window.electronAPI&&window.electronAPI.onTrayNewNote){
+    window.electronAPI.onTrayNewNote(function(){if(data.settings.viewMode!=='sticky')switchView('sticky');addNote();});
+  }
 }
 
 if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',init)}else{init()};

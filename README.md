@@ -1,6 +1,6 @@
 # 便签条 · 二次元风格便签
 
-一个可自定义背景的、方便的二次元风格便签软件。纯网页版，浏览器打开即用，无需安装、无需联网。
+一个可自定义背景的、方便的二次元风格便签软件。提供**纯网页版**（双击 `index.html` 即用）与 **Electron 桌面版**（可打包为独立 `.exe`，无边框窗口、自带最小化/最大化/关闭）。
 
 ## ✨ 功能特性
 
@@ -22,6 +22,29 @@ python -m http.server 8765
 # 然后访问 http://localhost:8765
 ```
 
+## 🖥 桌面版（Electron）
+
+桌面版把网页版整体封装为原生窗口应用，数据保存在本机用户目录，关掉再开数据依然在。
+
+**从源码运行：**
+
+```bash
+npm install      # 安装 electron 与 electron-packager
+npm start        # 启动桌面应用（开发预览）
+```
+
+> 若 npm 下载 Electron 较慢，可走国内镜像：
+> `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install`
+
+**打包为 Windows 独立应用：**
+
+```bash
+npm run pack
+```
+
+打包完成后，在 `dist/便签条-win32-x64/` 目录下会生成 `BianQianTiao.exe`，双击即可使用。
+（`node_modules/`、`dist/` 已在 `.gitignore` 中排除，不会进入版本库。）
+
 ## ⌨️ 快捷键
 
 | 快捷键 | 功能 |
@@ -38,7 +61,10 @@ python -m http.server 8765
 
 ```
 便签条/
-├── index.html    # 主程序（单文件应用）
+├── index.html    # 主程序（单文件应用，网页版 / 桌面版共用）
+├── main.js       # Electron 主进程（创建窗口、注册协议、窗口控件 IPC）
+├── preload.js    # Electron 预加载脚本（暴露窗口控制 API）
+├── package.json  # 桌面版依赖与打包脚本
 ├── README.md     # 项目说明
 └── .gitignore
 ```
@@ -49,13 +75,14 @@ python -m http.server 8765
 - 半透明毛玻璃质感
 - 便签微微倾斜，模拟真实手贴纸条
 - 柔和圆角、轻量动画
+- 桌面版无边框窗口，自带 二次元 风格的最小化 / 最大化 / 关闭按钮
 
 ## 📝 可扩展方向
 
 - 导出 / 导入便签数据为 JSON 或图片
 - 便签提醒 / 待办功能
+- 系统托盘常驻、开机自启
 - 更多二次元主题、字体与装饰元素
-- 打包为桌面应用（Electron / Tauri）
 
 ---
 

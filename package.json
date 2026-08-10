@@ -1,0 +1,18 @@
+{
+  "name": "bianqiantiao",
+  "version": "1.0.0",
+  "description": "二次元风格便签应用（桌面版，Electron 打包）",
+  "main": "main.js",
+  "productName": "便签条",
+  "executableName": "BianQianTiao",
+  "author": "Cheng",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-packager . 便签条 --platform=win32 --arch=x64 --out=dist --overwrite"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-packager": "^17.1.2"
+  }
+}

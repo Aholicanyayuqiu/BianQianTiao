@@ -99,6 +99,21 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
 ::-webkit-scrollbar-thumb:hover{background:rgba(0,0,0,.2)}
 ::-webkit-scrollbar-track{background:transparent}
 
+/* 应用内弹窗（替代原生 alert/confirm/prompt，桌面/网页一致） */
+.modal-overlay{position:fixed;inset:0;z-index:2000;background:rgba(80,40,60,.18);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex;animation:panelIn .18s ease}
+.modal-box{background:rgba(255,255,255,.97);border-radius:14px;padding:22px 24px;min-width:300px;max-width:90vw;box-shadow:0 12px 40px rgba(0,0,0,.18);animation:panelIn .2s ease}
+.modal-title{font-size:15px;font-weight:600;color:#993556;margin-bottom:10px}
+.modal-msg{font-size:13px;color:#666;line-height:1.6;margin-bottom:12px;white-space:pre-wrap}
+.modal-input{width:100%;padding:9px 12px;border:1px solid rgba(212,83,126,.3);border-radius:8px;font-size:14px;outline:none;margin-bottom:14px}
+.modal-input:focus{border-color:#D4537E}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end}
+.modal-btn{border:none;border-radius:8px;padding:7px 18px;font-size:13px;cursor:pointer;transition:all .15s}
+.modal-btn.cancel{background:rgba(0,0,0,.05);color:#777}
+.modal-btn.cancel:hover{background:rgba(0,0,0,.1)}
+.modal-btn.ok{background:rgba(212,83,126,.9);color:#fff}
+.modal-btn.ok:hover{background:rgba(212,83,126,1)}
+
 @keyframes noteIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
 .note-card.appearing{animation:noteIn .22s ease}
 </style>
@@ -168,6 +183,18 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
     <button class="particle-option active" data-particle="sakura">樱花</button>
     <button class="particle-option" data-particle="stars">星星</button>
     <button class="particle-option" data-particle="none">关闭</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-title" id="modal-title"></div>
+    <div class="modal-msg" id="modal-msg"></div>
+    <input class="modal-input" id="modal-input" type="text" style="display:none">
+    <div class="modal-actions">
+      <button class="modal-btn cancel" id="modal-cancel">取消</button>
+      <button class="modal-btn ok" id="modal-ok">确定</button>
+    </div>
   </div>
 </div>
 
@@ -261,9 +288,9 @@ function makeFolderEl(folder,lvl){
 
   var acts=document.createElement('div');acts.className='folder-actions';
   var add=document.createElement('button');add.className='folder-act-btn';add.textContent='+';add.title='新建子文件夹';
-  add.onclick=function(e){e.stopPropagation();var n=prompt('子文件夹名称:');if(n&&n.trim()){
+  add.onclick=function(e){e.stopPropagation();promptModal('子文件夹名称:').then(function(n){if(n&&n.trim()){
     data.folders.push({id:genId(),name:n.trim(),parentId:folder.id,expanded:true,notes:[],letterContent:''});
-    folder.expanded=true;save();renderTree()}};
+    folder.expanded=true;save();renderTree()}})};
   acts.appendChild(add);
   var del=document.createElement('button');del.className='folder-act-btn del';del.textContent='\u00D7';del.title='删除';
   del.onclick=function(e){e.stopPropagation();deleteFolder(folder.id)};
@@ -288,12 +315,14 @@ function deleteFolder(id){
   var folder=getFolder(id);if(!folder)return;
   var toDel=[id],i=0;
   while(i<toDel.length){data.folders.filter(function(f){return f.parentId===toDel[i]}).forEach(function(c){toDel.push(c.id)});i++}
-  if(!confirm('确定删除「'+folder.name+'」及其所有子文件夹和便签吗？'))return;
-  data.folders=data.folders.filter(function(f){return toDel.indexOf(f.id)===-1});
-  if(toDel.indexOf(data.currentFolderId)!==-1){
-    data.currentFolderId=data.folders.length>0?data.folders[0].id:null;
-  }
-  save();renderTree();renderNotes();updateFolderName();applyViewMode();
+  confirmModal('确定删除「'+folder.name+'」及其所有子文件夹和便签吗？').then(function(ok){
+    if(!ok)return;
+    data.folders=data.folders.filter(function(f){return toDel.indexOf(f.id)===-1});
+    if(toDel.indexOf(data.currentFolderId)!==-1){
+      data.currentFolderId=data.folders.length>0?data.folders[0].id:null;
+    }
+    save();renderTree();renderNotes();updateFolderName();applyViewMode();
+  });
 }
 function selectFolder(id){
   if(data.settings.viewMode==='letter'){var cf=getCurrentFolder();if(cf){cf.letterContent=$('letter-content').innerHTML}}
@@ -367,7 +396,7 @@ document.addEventListener('mouseup',function(){
 });
 
 function addNote(){
-  var f=getCurrentFolder();if(!f){alert('请先选择或创建一个文件夹');return}
+  var f=getCurrentFolder();if(!f){alertModal('请先选择或创建一个文件夹');return}
   var ca=$('canvas-area');
   var x=Math.max(30,60+Math.random()*(ca.offsetWidth-280));
   var y=Math.max(65,75+Math.random()*120);
@@ -405,7 +434,7 @@ function handleBgUpload(e){
       cv.width=img.width*sc;cv.height=img.height*sc;
       cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
       try{data.settings.bgImage=cv.toDataURL('image/jpeg',.82);save();applyBg();updateBgSwatches()}
-      catch(err){alert('图片太大，请换一张试试')}
+      catch(err){alertModal('图片太大，请换一张试试')}
     };
     img.src=ev.target.result;
   };
@@ -480,6 +509,26 @@ function setupLetterSave(){
   });
 }
 
+function showModal(opts){
+  return new Promise(function(resolve){
+    var ov=$('modal-overlay'),title=$('modal-title'),msg=$('modal-msg'),input=$('modal-input'),ok=$('modal-ok'),cancel=$('modal-cancel');
+    title.textContent=opts.title||'';
+    msg.textContent=opts.message||'';msg.style.display=opts.message?'block':'none';
+    if(opts.input){input.style.display='block';input.value=opts.defaultValue||''}else{input.style.display='none'}
+    ok.textContent=opts.okText||'确定';cancel.textContent=opts.cancelText||'取消';
+    ov.classList.add('show');
+    if(opts.input){setTimeout(function(){input.focus();input.select()},30)}
+    function cleanup(){ov.classList.remove('show');ok.onclick=null;cancel.onclick=null;ov.onclick=null;input.onkeydown=null}
+    ok.onclick=function(){var v=opts.input?input.value.trim():true;cleanup();resolve(v)};
+    cancel.onclick=function(){cleanup();resolve(opts.input?null:false)};
+    ov.onclick=function(e){if(e.target===ov){cleanup();resolve(opts.input?null:false)}};
+    if(opts.input){input.onkeydown=function(e){if(e.key==='Enter'){var v=input.value.trim();cleanup();resolve(v)}if(e.key==='Escape'){cleanup();resolve(null)}}}
+  });
+}
+function confirmModal(m){return showModal({title:'请确认',message:m,okText:'确定',cancelText:'取消'})}
+function promptModal(m,def){return showModal({title:m,input:true,defaultValue:def||'',okText:'确定',cancelText:'取消'})}
+function alertModal(m){return showModal({title:m,okText:'知道啦'})}
+
 function setupSidebar(){
   var sb=$('sidebar'),col=$('collapse-sidebar'),exp=$('expand-sidebar');
   function setCollapsed(c){
@@ -517,9 +566,9 @@ function init(){
   document.querySelectorAll('.view-toggle button').forEach(function(b){b.onclick=function(){switchView(b.dataset.mode)}});
   $('add-note-btn').onclick=addNote;
   $('add-folder-btn').onclick=function(){
-    var n=prompt('文件夹名称:');if(n&&n.trim()){
+    promptModal('新文件夹名称:').then(function(n){if(n&&n.trim()){
       data.folders.push({id:genId(),name:n.trim(),parentId:null,expanded:true,notes:[],letterContent:''});
-      save();renderTree()}};
+      save();renderTree()}})};
   document.addEventListener('keydown',function(e){
     if((e.ctrlKey||e.metaKey)&&e.key==='n'){e.preventDefault();if(data.settings.viewMode==='sticky')addNote()}
   });

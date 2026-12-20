@@ -67,7 +67,7 @@ npm run pack      # 生成 dist/便签条-win32-x64/便签条.exe（免安装便
 npm run release   # 在上一步基础上压缩出 release/BianQianTiao-v1.0.0-win-x64.zip
 ```
 
-- 打包脚本是 `tools/pack.js`，全部用 Node 写成，不依赖 shell 环境变量语法，PowerShell、cmd、Git Bash 下都能直接跑。
+- 打包脚本是 `tools/pack.js`，全部用 Node 写成，不依赖 shell 环境变量语法，在 Windows 的 PowerShell、cmd、Git Bash 下都能直接跑。
 - 脚本会优先使用本机 Electron 下载缓存（`%LOCALAPPDATA%\electron\Cache`）里的 `electron-v30.5.1-win32-x64.zip`，离线也能打包；找不到缓存时自动从 npmmirror 镜像下载。
 - `release/` 与 `dist/` 已在 `.gitignore` 中排除，不会进入版本库。**发版时把 `release/` 里的 zip 上传到 GitHub Releases 即可。**
 
@@ -103,7 +103,7 @@ npm run release   # 在上一步基础上压缩出 release/BianQianTiao-v1.0.0-w
 ├── assets/             # 应用图标（PNG + ICO + 托盘图标）
 ├── tools/
 │   ├── make-icon.js    # 图标生成脚本（Node 内置模块，无依赖）
-│   └── pack.js         # 跨平台打包 / 压缩发布脚本
+│   └── pack.js         # Windows 打包 / 压缩发布脚本（纯 Node）
 ├── docs/screenshots/   # README 截图
 ├── LICENSE             # MIT 许可证
 └── README.md

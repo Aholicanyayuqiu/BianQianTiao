@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * 跨平台打包脚本（Windows x64 便携版）。
+ * Windows x64 便携版打包脚本（不依赖 shell 语法，PowerShell / cmd / Git Bash 通用）。
  *
  * 之前的写法 `VAR=value electron-packager ...` 是 POSIX shell 语法，
  * 在 Windows 的 cmd.exe（npm 默认用它跑 scripts）下会直接报错。

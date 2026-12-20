@@ -9,7 +9,11 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "pack": "electron-packager . 便签条 --platform=win32 --arch=x64 --out=dist --overwrite"
+    "pack": "node tools/pack.js",
+    "release": "node tools/pack.js --zip"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "devDependencies": {
     "electron": "^30.0.0",

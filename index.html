@@ -66,6 +66,22 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
 .note-close:hover{opacity:1!important;background:rgba(0,0,0,.1)}
 .note-color-bar{position:absolute;bottom:5px;right:6px;display:flex;gap:3px;opacity:0;transition:opacity .12s}
 .note-card:hover .note-color-bar{opacity:.7}
+.note-popout{position:absolute;top:5px;right:26px;width:20px;height:20px;border:none;background:transparent;cursor:pointer;opacity:0;font-size:12px;line-height:20px;text-align:center;padding:0;border-radius:50%;transition:opacity .12s}
+.note-card:hover .note-popout{opacity:.5}
+.note-popout:hover{opacity:1!important;background:rgba(0,0,0,.1)}
+.note-card.popping{opacity:0;transform:scale(.7) rotate(8deg)!important;transition:opacity .22s,transform .22s}
+/* 已贴到桌面的便签在画布上留一个虚线占位 */
+.note-ghost{position:absolute;width:175px;min-height:130px;border-radius:8px;border:2px dashed rgba(212,83,126,.4);
+  background:rgba(255,255,255,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:6px;color:#B0728C;font-size:12px;z-index:9;cursor:pointer;padding:10px;text-align:center;transition:all .15s}
+.note-ghost:hover{border-color:rgba(212,83,126,.75);background:rgba(255,255,255,.6);color:#993556}
+.note-ghost .gh-icon{font-size:20px;opacity:.8}
+.note-ghost .gh-preview{font-size:11px;opacity:.75;max-height:34px;overflow:hidden;line-height:1.4;word-break:break-word}
+/* 拖出窗口时的提示条 */
+#popout-hint{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);z-index:1500;
+  background:rgba(212,83,126,.95);color:#fff;font-size:13px;font-weight:500;padding:9px 20px;border-radius:20px;
+  box-shadow:0 6px 20px rgba(212,83,126,.4);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
+#popout-hint.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .color-dot{width:11px;height:11px;border-radius:50%;cursor:pointer;border:1px solid rgba(255,255,255,.6);transition:transform .1s}
 .color-dot:hover{transform:scale(1.2)}
 
@@ -141,6 +157,7 @@ body{font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;overflow:
 </div>
 <canvas id="particle-canvas"></canvas>
 <div id="drag-overlay"><div class="drag-text">拖入图片设为壁纸</div></div>
+<div id="popout-hint">松手，把它贴到桌面上 📌</div>
 <div id="app">
   <aside id="sidebar">
     <div id="sidebar-header">
@@ -380,7 +397,22 @@ function renderNotes(){
   $('letter-content').innerHTML=f.letterContent||'';
   if(f.notes.length===0){$('empty-state').style.display='block';return}
   $('empty-state').style.display='none';
-  f.notes.forEach(function(n){c.appendChild(makeNoteEl(n))});
+  f.notes.forEach(function(n){
+    c.appendChild(n.poppedOut?makeGhostEl(n):makeNoteEl(n));
+  });
+}
+// 已贴到桌面的便签，在画布留一个占位卡片，点击可收回
+function makeGhostEl(note){
+  var el=document.createElement('div');
+  el.className='note-ghost';el.dataset.id=note.id;
+  el.style.left=note.x+'px';el.style.top=note.y+'px';
+  el.title='已贴在桌面上，点击收回';
+  var ic=document.createElement('div');ic.className='gh-icon';ic.textContent='📌';el.appendChild(ic);
+  var t=document.createElement('div');t.textContent='贴在桌面上';el.appendChild(t);
+  var pv=document.createElement('div');pv.className='gh-preview';
+  pv.textContent=(note.text||'').trim().slice(0,28);el.appendChild(pv);
+  el.onclick=function(){dockNote(note.id)};
+  return el;
 }
 function makeNoteEl(note){
   var c=noteColors[note.color%noteColors.length];
@@ -394,15 +426,20 @@ function makeNoteEl(note){
   var cl=document.createElement('button');cl.className='note-close';cl.textContent='\u00D7';cl.style.color=c.text;
   cl.onclick=function(e){e.stopPropagation();deleteNote(note.id)};el.appendChild(cl);
 
+  if(isDesktop()){
+    var po=document.createElement('button');po.className='note-popout';po.textContent='📌';po.title='贴到桌面';
+    po.onclick=function(e){e.stopPropagation();popoutNote(note.id)};el.appendChild(po);
+  }
+
   var tx=document.createElement('div');tx.className='note-text';tx.contentEditable=true;tx.textContent=note.text;tx.style.color=c.text;
-  tx.addEventListener('input',function(){note.text=tx.textContent;save()});
+  tx.addEventListener('input',function(){note.text=tx.textContent;save();if(note.poppedOut&&isDesktop())window.electronAPI.pushNoteUpdate({id:note.id,text:note.text})});
   el.appendChild(tx);
 
   var bar=document.createElement('div');bar.className='note-color-bar';
   noteColors.forEach(function(nc,idx){
     var d=document.createElement('div');d.className='color-dot';d.style.background=nc.bg;
     if(idx===note.color%noteColors.length)d.style.borderColor=nc.border;
-    d.onclick=function(e){e.stopPropagation();note.color=idx;save();renderNotes()};
+    d.onclick=function(e){e.stopPropagation();note.color=idx;save();renderNotes();if(note.poppedOut&&isDesktop())window.electronAPI.pushNoteUpdate({id:note.id,color:idx})};
     bar.appendChild(d);
   });
   el.appendChild(bar);
@@ -421,21 +458,45 @@ function setupDrag(el,note){
     el.classList.add('dragging');e.preventDefault();
   });
 }
+// 判断鼠标是否已拖出应用窗口（用于"贴到桌面"）
+function isOutsideWindow(e){
+  var m=12; // 容差：贴边不算拖出，避免误触
+  return e.clientX<-m||e.clientY<-m||
+         e.clientX>window.innerWidth+m||e.clientY>window.innerHeight+m;
+}
 document.addEventListener('mousemove',function(e){
   if(!drag)return;
+  var out=isDesktop()&&isOutsideWindow(e);
+  if(out!==drag.outside){
+    drag.outside=out;
+    $('popout-hint').classList.toggle('show',out);
+    drag.el.style.opacity=out?'.55':'';
+  }
   var x=e.clientX-drag.cr.left-drag.ox;
   var y=e.clientY-drag.cr.top-drag.oy;
-  x=Math.max(-30,Math.min(x,drag.cr.width-120));
-  y=Math.max(10,Math.min(y,drag.cr.height-50));
+  if(!out){
+    x=Math.max(-30,Math.min(x,drag.cr.width-120));
+    y=Math.max(10,Math.min(y,drag.cr.height-50));
+  }
   drag.el.style.left=x+'px';drag.el.style.top=y+'px';
 });
-document.addEventListener('mouseup',function(){
-  if(drag){
-    drag.el.classList.remove('dragging');
-    drag.el.style.transform='rotate('+(drag.note.rotation||0)+'deg)';
-    drag.note.x=parseInt(drag.el.style.left);drag.note.y=parseInt(drag.el.style.top);
-    save();drag=null;
+document.addEventListener('mouseup',function(e){
+  if(!drag)return;
+  var d=drag;drag=null;
+  $('popout-hint').classList.remove('show');
+  d.el.style.opacity='';
+  d.el.classList.remove('dragging');
+  d.el.style.transform='rotate('+(d.note.rotation||0)+'deg)';
+
+  if(d.outside){
+    // 拖出窗口 → 贴到桌面变成小纸条，位置用鼠标释放处的屏幕坐标
+    d.note.x=Math.max(10,Math.min(parseInt(d.el.style.left)||40,d.cr.width-200));
+    d.note.y=Math.max(10,Math.min(parseInt(d.el.style.top)||60,d.cr.height-160));
+    popoutNote(d.note.id,{screenX:e.screenX-d.ox,screenY:e.screenY-d.oy});
+    return;
   }
+  d.note.x=parseInt(d.el.style.left);d.note.y=parseInt(d.el.style.top);
+  save();
 });
 
 function addNote(){
@@ -452,13 +513,102 @@ function addNote(){
   },30);
 }
 function deleteNote(id){
-  var f=getCurrentFolder();if(!f)return;
+  var found=findNoteAnywhere(id);if(!found)return;
+  var note=found.note;
+  // 若正以桌面小纸条形式存在，先销毁悬浮窗口
+  if(isDesktop()&&note.poppedOut){window.electronAPI.destroyNote(id);note.poppedOut=false}
   var el=$('notes-container').querySelector('[data-id="'+id+'"]');
   if(el){el.style.transition='opacity .2s,transform .2s';el.style.opacity='0';el.style.transform='scale(.8) rotate('+(Math.random()-.5)*20+'deg)';
-    setTimeout(function(){f.notes=f.notes.filter(function(n){return n.id!==id});save();renderNotes()},200)}
+    setTimeout(function(){found.folder.notes=found.folder.notes.filter(function(n){return n.id!==id});save();renderNotes()},200)}
 }
 
 function isDesktop(){return !!(window.electronAPI&&window.electronAPI.saveWallpaper)}
+
+/* ---------- 桌面小纸条 ---------- */
+// 在所有文件夹里找便签（小纸条可能属于非当前文件夹）
+function findNoteAnywhere(id){
+  for(var i=0;i<data.folders.length;i++){
+    var f=data.folders[i];
+    for(var j=0;j<f.notes.length;j++){
+      if(f.notes[j].id===id)return{note:f.notes[j],folder:f};
+    }
+  }
+  return null;
+}
+
+function popoutNote(id,opts){
+  if(!isDesktop()){alertModal('桌面小纸条仅在桌面版可用哦');return}
+  var found=findNoteAnywhere(id);if(!found)return;
+  var note=found.note;
+  if(note.poppedOut)return;
+  note.poppedOut=true;
+  if(!note.width)note.width=200;
+  if(!note.height)note.height=170;
+  if(note.alwaysOnTop===undefined)note.alwaysOnTop=true;
+  var payload={
+    id:note.id,text:note.text,color:note.color,
+    width:note.width,height:note.height,
+    alwaysOnTop:note.alwaysOnTop,
+    folderName:found.folder.name
+  };
+  if(opts&&opts.screenX!==undefined){payload.screenX=opts.screenX;payload.screenY=opts.screenY}
+  else if(note.screenX!==undefined){payload.screenX=note.screenX;payload.screenY=note.screenY}
+  save();
+  // 先播放"飞走"动画，再重绘为占位卡
+  var el=$('notes-container').querySelector('.note-card[data-id="'+id+'"]');
+  if(el){el.classList.add('popping');setTimeout(function(){renderNotes()},220)}
+  else{renderNotes()}
+  window.electronAPI.popoutNote(payload);
+}
+
+function dockNote(id){
+  if(!isDesktop())return;
+  window.electronAPI.destroyNote(id);
+  handleDocked(id);
+}
+
+// 小纸条已收回（来自主进程通知或本地触发）
+function handleDocked(id){
+  var found=findNoteAnywhere(id);if(!found)return;
+  found.note.poppedOut=false;
+  save();
+  if(found.folder.id===data.currentFolderId)renderNotes();
+}
+
+function setupNoteBridge(){
+  if(!isDesktop())return;
+  window.electronAPI.onNoteDocked(function(id){handleDocked(id)});
+  window.electronAPI.onNoteRemoteUpdate(function(patch){
+    var found=findNoteAnywhere(patch.id);if(!found)return;
+    var n=found.note;
+    if(patch.text!==undefined)n.text=patch.text;
+    if(patch.color!==undefined)n.color=patch.color;
+    if(patch.width!==undefined)n.width=patch.width;
+    if(patch.height!==undefined)n.height=patch.height;
+    if(patch.screenX!==undefined)n.screenX=patch.screenX;
+    if(patch.screenY!==undefined)n.screenY=patch.screenY;
+    if(patch.alwaysOnTop!==undefined)n.alwaysOnTop=patch.alwaysOnTop;
+    save();
+    // 只有文字变了才需要刷新占位卡的预览
+    if(patch.text!==undefined&&found.folder.id===data.currentFolderId){
+      var gh=$('notes-container').querySelector('.note-ghost[data-id="'+patch.id+'"] .gh-preview');
+      if(gh)gh.textContent=(n.text||'').trim().slice(0,28);
+    }
+  });
+  // 启动时恢复上次贴在桌面上的小纸条
+  var list=[];
+  data.folders.forEach(function(f){
+    f.notes.forEach(function(n){
+      if(n.poppedOut){
+        list.push({id:n.id,text:n.text,color:n.color,
+          width:n.width||200,height:n.height||170,
+          screenX:n.screenX,screenY:n.screenY,
+          alwaysOnTop:n.alwaysOnTop!==false,folderName:f.name});
+      }
+    });
+  });
+  if(list.length)window.electronAPI.restoreNotes(list);
+}
 
 function applyBg(){
   var bg=$('bg-layer'),dim=$('bg-dim');
@@ -704,7 +854,7 @@ function init(){
   if(!data.currentFolderId||!getCurrentFolder()){data.currentFolderId=data.folders[0].id;save()}
 
   renderTree();renderNotes();updateFolderName();applyBg();updateBgSwatches();renderWallpaperList();updateBgControls();initParticles();applyViewMode();
-  setupSidebar();setupDropdowns();setupLetterSave();setupTrayListener();
+  setupSidebar();setupDropdowns();setupLetterSave();setupTrayListener();setupNoteBridge();
   document.querySelectorAll('.particle-option').forEach(function(o){o.classList.toggle('active',o.dataset.particle===data.settings.particle)});
   document.querySelectorAll('.view-toggle button').forEach(function(b){b.onclick=function(){switchView(b.dataset.mode)}});
   $('add-note-btn').onclick=addNote;

@@ -13,5 +13,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listWallpapers: () => ipcRenderer.invoke('wallpaper:list'),
 
   // 托盘触发新建便签
-  onTrayNewNote: (callback) => ipcRenderer.on('tray:new-note', () => callback())
+  onTrayNewNote: (callback) => ipcRenderer.on('tray:new-note', () => callback()),
+
+  // 桌面小纸条
+  popoutNote: (payload) => ipcRenderer.send('note:popout', payload),
+  pushNoteUpdate: (patch) => ipcRenderer.send('note:push-update', patch),
+  destroyNote: (id) => ipcRenderer.send('note:destroy', id),
+  restoreNotes: (list) => ipcRenderer.send('note:restore-batch', list),
+  onNoteDocked: (cb) => ipcRenderer.on('note:docked', (e, id) => cb(id)),
+  onNoteRemoteUpdate: (cb) => ipcRenderer.on('note:remote-update', (e, patch) => cb(patch))
 });

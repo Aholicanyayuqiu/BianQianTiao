@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>小纸条</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:transparent;overflow:hidden;
+  font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;user-select:none}
+
+#paper{position:relative;width:100%;height:100%;border-radius:12px;display:flex;flex-direction:column;
+  box-shadow:0 6px 24px rgba(0,0,0,.18);overflow:hidden;transition:box-shadow .18s,transform .18s}
+#paper.dock-ready{box-shadow:0 0 0 3px #D4537E,0 10px 32px rgba(212,83,126,.4);transform:scale(.97)}
+
+/* 顶部拖动条 */
+#bar{height:26px;flex-shrink:0;display:flex;align-items:center;justify-content:flex-end;gap:1px;
+  padding:0 4px 0 8px;cursor:grab;opacity:0;transition:opacity .15s}
+#paper:hover #bar{opacity:1}
+#bar.grabbing{cursor:grabbing}
+#bar-title{flex:1;font-size:10px;letter-spacing:.5px;opacity:.55;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.bar-btn{width:20px;height:20px;border:none;background:transparent;cursor:pointer;border-radius:5px;
+  font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;
+  transition:background .12s;padding:0;flex-shrink:0}
+.bar-btn:hover{background:rgba(0,0,0,.12)}
+.bar-btn.pin.on{background:rgba(0,0,0,.16)}
+
+/* 正文 */
+#text{flex:1;outline:none;padding:2px 12px 8px;font-size:13px;line-height:1.65;
+  white-space:pre-wrap;word-break:break-word;overflow-y:auto;cursor:text;user-select:text}
+#text:empty:before{content:'写点什么...';opacity:.45;pointer-events:none}
+
+/* 底部色条 */
+#colors{height:0;flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:5px;
+  overflow:hidden;transition:height .18s}
+#paper:hover #colors{height:22px}
+.dot{width:11px;height:11px;border-radius:50%;cursor:pointer;border:1.5px solid rgba(255,255,255,.65);
+  transition:transform .12s}
+.dot:hover{transform:scale(1.25)}
+.dot.on{border-color:rgba(0,0,0,.45)}
+
+/* 缩放手柄 */
+#resize{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;opacity:0;transition:opacity .15s}
+#paper:hover #resize{opacity:.35}
+#resize:after{content:'';position:absolute;right:3px;bottom:3px;width:6px;height:6px;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor}
+
+/* 拖回提示 */
+#dock-hint{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+  background:rgba(212,83,126,.82);color:#fff;font-size:12px;font-weight:600;border-radius:12px;
+  pointer-events:none;text-align:center;padding:8px}
+#paper.dock-ready #dock-hint{display:flex}
+
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18);border-radius:3px}
+::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div id="paper">
+  <div id="bar">
+    <span id="bar-title">小纸条</span>
+    <button class="bar-btn pin" id="btn-pin" title="置顶">📌</button>
+    <button class="bar-btn" id="btn-dock" title="收回软件">⤢</button>
+    <button class="bar-btn" id="btn-hide" title="隐藏（可从托盘恢复）">−</button>
+  </div>
+  <div id="text" contenteditable="true"></div>
+  <div id="colors"></div>
+  <div id="resize"></div>
+  <div id="dock-hint">松手收回便签条</div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+var colors=[
+  {bg:'#F4C0D1',border:'#D4537E',text:'#72243E'},
+  {bg:'#FAC775',border:'#BA7517',text:'#633806'},
+  {bg:'#9FE1CB',border:'#1D9E75',text:'#085041'},
+  {bg:'#CECBF6',border:'#7F77DD',text:'#3C3489'},
+  {bg:'#B5D4F4',border:'#378ADD',text:'#0C447C'},
+  {bg:'#F0997B',border:'#D85A30',text:'#712B13'}
+];
+
+var $=function(id){return document.getElementById(id)};
+var paper=$('paper'), textEl=$('text'), barTitle=$('bar-title');
+var note=null, saveTimer=null, dragging=false, dockReady=false;
+
+/* ---------- 外观 ---------- */
+function applyColor(idx){
+  var c=colors[idx%colors.length];
+  paper.style.background=c.bg;
+  paper.style.border='1px solid '+c.border;
+  textEl.style.color=c.text;
+  barTitle.style.color=c.text;
+  document.querySelectorAll('.bar-btn').forEach(function(b){b.style.color=c.text});
+  $('resize').style.color=c.text;
+  document.querySelectorAll('.dot').forEach(function(d,i){d.classList.toggle('on',i===idx%colors.length)});
+}
+
+function buildColorDots(){
+  var wrap=$('colors');wrap.innerHTML='';
+  colors.forEach(function(c,i){
+    var d=document.createElement('div');d.className='dot';d.style.background=c.bg;
+    d.onclick=function(){
+      note.color=i;applyColor(i);
+      window.noteAPI.update({id:note.id,color:i});
+    };
+    wrap.appendChild(d);
+  });
+}
+
+/* ---------- 初始化 ---------- */
+window.noteAPI.onInit(function(payload){
+  note=payload;
+  buildColorDots();
+  textEl.textContent=note.text||'';
+  applyColor(note.color||0);
+  barTitle.textContent=(note.folderName||'小纸条');
+  setPinUI(!!note.alwaysOnTop);
+});
+
+/* ---------- 文本同步（防抖） ---------- */
+textEl.addEventListener('input',function(){
+  if(!note)return;
+  note.text=textEl.textContent;
+  if(saveTimer)clearTimeout(saveTimer);
+  saveTimer=setTimeout(function(){
+    window.noteAPI.update({id:note.id,text:note.text});
+  },300);
+});
+
+// 粘贴时去掉富文本格式，保持纯文本
+textEl.addEventListener('paste',function(e){
+  e.preventDefault();
+  var t=(e.clipboardData||window.clipboardData).getData('text/plain');
+  document.execCommand('insertText',false,t);
+});
+
+/* ---------- 顶部按钮 ---------- */
+function setPinUI(on){$('btn-pin').classList.toggle('on',on);$('btn-pin').title=on?'取消置顶':'置顶'}
+$('btn-pin').onclick=function(){
+  if(!note)return;
+  note.alwaysOnTop=!note.alwaysOnTop;
+  setPinUI(note.alwaysOnTop);
+  window.noteAPI.setAlwaysOnTop(note.id,note.alwaysOnTop);
+};
+$('btn-dock').onclick=function(){if(note)window.noteAPI.dock(note.id)};
+$('btn-hide').onclick=function(){if(note)window.noteAPI.hide(note.id)};
+
+/* ---------- 拖动窗口 ---------- */
+// 手动拖动而非 -webkit-app-region，因为需要实时判断是否悬停在主窗口上方
+var bar=$('bar');
+bar.addEventListener('mousedown',function(e){
+  if(e.target.classList.contains('bar-btn'))return;
+  if(e.button!==0)return;
+  dragging=true;bar.classList.add('grabbing');
+  window.noteAPI.dragStart(note.id,e.screenX,e.screenY);
+  e.preventDefault();
+});
+
+// 正文区域按住空白也能拖（避开编辑区实际文字选择：需按住后移动）
+var textDragTimer=null;
+textEl.addEventListener('mousedown',function(e){
+  if(e.button!==0)return;
+  // 双击进入编辑，单击拖动由 bar 负责；此处不拦截，保证可以正常编辑
+});
+
+document.addEventListener('mousemove',function(e){
+  if(!dragging)return;
+  window.noteAPI.dragMove(note.id,e.screenX,e.screenY);
+});
+
+document.addEventListener('mouseup',function(e){
+  if(!dragging)return;
+  dragging=false;bar.classList.remove('grabbing');
+  window.noteAPI.dragEnd(note.id,e.screenX,e.screenY);
+});
+
+// 主进程回报：当前是否悬停在主窗口上方（可收回）
+window.noteAPI.onDockReady(function(ready){
+  dockReady=ready;
+  paper.classList.toggle('dock-ready',ready);
+});
+
+/* ---------- 缩放 ---------- */
+var resizing=false;
+$('resize').addEventListener('mousedown',function(e){
+  resizing=true;window.noteAPI.resizeStart(note.id,e.screenX,e.screenY);
+  e.preventDefault();e.stopPropagation();
+});
+document.addEventListener('mousemove',function(e){
+  if(!resizing)return;
+  window.noteAPI.resizeMove(note.id,e.screenX,e.screenY);
+});
+document.addEventListener('mouseup',function(){
+  if(!resizing)return;
+  resizing=false;window.noteAPI.resizeEnd(note.id);
+});
+
+/* ---------- 外部更新（主窗口改了内容） ---------- */
+window.noteAPI.onExternalUpdate(function(patch){
+  if(!note||patch.id!==note.id)return;
+  if(patch.text!==undefined&&patch.text!==textEl.textContent){
+    note.text=patch.text;textEl.textContent=patch.text;
+  }
+  if(patch.color!==undefined){note.color=patch.color;applyColor(patch.color)}
+});
+
+// 关闭前把最新文本刷回去，避免防抖丢失
+window.addEventListener('beforeunload',function(){
+  if(note)window.noteAPI.update({id:note.id,text:textEl.textContent});
+});
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, protocol, ipcMain, Tray, Menu, Notification, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, protocol, ipcMain, Tray, Menu, Notification, nativeImage, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -70,20 +70,6 @@ function createWindow() {
       nodeIntegration: false,
       webSecurity: true
     }
-  });
-
-  // 把 app://app/* 映射到应用目录（asar 内同样可读）
-  protocol.registerFileProtocol('app', (request, callback) => {
-    const url = request.url.replace('app://app/', '');
-    callback({ path: path.join(__dirname, url) });
-  });
-
-  // 把 wp://wp/* 映射到 wallpapers 目录（用于背景图片）
-  protocol.registerFileProtocol('wp', (request, callback) => {
-    const url = request.url.replace('wp://wp/', '');
-    const file = path.join(WALLPAPERS_DIR, decodeURIComponent(url));
-    if (!file.startsWith(WALLPAPERS_DIR + path.sep)) return callback({ error: -10 });
-    callback({ path: file });
   });
 
   mainWindow.loadURL('app://app/index.html');
@@ -161,7 +147,70 @@ function createTray() {
   });
 }
 
+// 托盘里的"桌面小纸条"子菜单：每张可单独开关
+function buildNotesSubmenu() {
+  const items = [];
+  for (const [id, rec] of noteWindows) {
+    if (!rec.win || rec.win.isDestroyed()) continue;
+    const visible = rec.win.isVisible();
+    items.push({
+      label: (rec.title || '小纸条').slice(0, 18),
+      type: 'checkbox',
+      checked: visible,
+      click: () => {
+        if (rec.win.isDestroyed()) return;
+        if (rec.win.isVisible()) rec.win.hide();
+        else { rec.win.show(); rec.win.focus(); }
+        updateTrayMenu();
+      }
+    });
+  }
+
+  if (items.length === 0) {
+    return {
+      label: '桌面小纸条',
+      submenu: [{ label: '（把便签拖出窗口即可贴到桌面）', enabled: false }]
+    };
+  }
+
+  return {
+    label: '桌面小纸条（' + items.length + '）',
+    submenu: items.concat([
+      { type: 'separator' },
+      {
+        label: '全部显示',
+        click: () => {
+          for (const [, rec] of noteWindows) {
+            if (rec.win && !rec.win.isDestroyed()) rec.win.show();
+          }
+          updateTrayMenu();
+        }
+      },
+      {
+        label: '全部隐藏',
+        click: () => {
+          for (const [, rec] of noteWindows) {
+            if (rec.win && !rec.win.isDestroyed()) rec.win.hide();
+          }
+          updateTrayMenu();
+        }
+      },
+      {
+        label: '全部收回软件',
+        click: () => {
+          for (const id of Array.from(noteWindows.keys())) dockNote(id, true);
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            if (!mainWindow.isVisible()) mainWindow.show();
+            mainWindow.focus();
+          }
+        }
+      }
+    ])
+  };
+}
+
 function updateTrayMenu() {
+  if (!tray) return;
   const menu = Menu.buildFromTemplate([
     {
       label: '打开便签条',
@@ -182,6 +231,8 @@ function updateTrayMenu() {
         else mainWindow.webContents.send('tray:new-note');
       }
     },
+    { type: 'separator' },
+    buildNotesSubmenu(),
     { type: 'separator' },
     {
       label: '开机自启',
@@ -215,6 +266,223 @@ function updateTrayMenu() {
   ]);
   tray.setContextMenu(menu);
 }
+
+/* ================= 桌面小纸条 ================= */
+// noteWindows: noteId -> { win, drag, resize, alwaysOnTop }
+const noteWindows = new Map();
+const NOTE_MIN_W = 150, NOTE_MIN_H = 110;
+
+function popoutNote(payload) {
+  const id = payload.id;
+  // 已存在则聚焦，不重复创建
+  if (noteWindows.has(id)) {
+    const rec = noteWindows.get(id);
+    if (rec.win && !rec.win.isDestroyed()) {
+      rec.win.show();
+      rec.win.focus();
+      return;
+    }
+    noteWindows.delete(id);
+  }
+
+  const w = Math.max(NOTE_MIN_W, Math.round(payload.width || 200));
+  const h = Math.max(NOTE_MIN_H, Math.round(payload.height || 170));
+
+  // 让小纸条出现在鼠标释放的位置，并确保落在某个显示器可视区域内
+  const cursor = screen.getCursorScreenPoint();
+  let x = Math.round(payload.screenX !== undefined ? payload.screenX : cursor.x - w / 2);
+  let y = Math.round(payload.screenY !== undefined ? payload.screenY : cursor.y - 20);
+  const disp = screen.getDisplayNearestPoint({ x, y });
+  const wa = disp.workArea;
+  x = Math.min(Math.max(x, wa.x), wa.x + wa.width - w);
+  y = Math.min(Math.max(y, wa.y), wa.y + wa.height - h);
+
+  const win = new BrowserWindow({
+    width: w,
+    height: h,
+    x, y,
+    minWidth: NOTE_MIN_W,
+    minHeight: NOTE_MIN_H,
+    frame: false,
+    transparent: true,
+    resizable: true,
+    skipTaskbar: true,
+    alwaysOnTop: payload.alwaysOnTop !== false, // 默认置顶，像真的贴在桌面上
+    show: false,
+    hasShadow: false,
+    icon: path.join(ASSETS_DIR, 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'note-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  win.loadURL('app://app/note.html');
+  win.once('ready-to-show', () => {
+    win.show();
+    win.webContents.send('note:init', payload);
+  });
+  win.on('closed', () => { noteWindows.delete(id); });
+
+  const title = (payload.text || '').trim().split('\n')[0].slice(0, 18) || '空白小纸条';
+  noteWindows.set(id, { win, drag: null, resize: null, alwaysOnTop: payload.alwaysOnTop !== false, title });
+  updateTrayMenu();
+}
+
+function getNoteWin(id) {
+  const rec = noteWindows.get(id);
+  if (!rec || !rec.win || rec.win.isDestroyed()) return null;
+  return rec;
+}
+
+// 判断某屏幕坐标是否落在主窗口可视区域内（用于"拖回收纳"）
+function isOverMainWindow(sx, sy) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (!mainWindow.isVisible() || mainWindow.isMinimized()) return false;
+  const b = mainWindow.getBounds();
+  return sx >= b.x && sx <= b.x + b.width && sy >= b.y && sy <= b.y + b.height;
+}
+
+// 收回：关掉小纸条窗口，通知主窗口恢复显示
+function dockNote(id, silent) {
+  const rec = getNoteWin(id);
+  if (rec) {
+    rec.win.destroy();
+  }
+  noteWindows.delete(id);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('note:docked', id);
+    if (!silent) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+    }
+  }
+  updateTrayMenu();
+}
+
+/* ---------- 小纸条 IPC ---------- */
+ipcMain.on('note:popout', (e, payload) => popoutNote(payload));
+
+ipcMain.on('note:update', (e, patch) => {
+  // 小纸条改了内容 → 转发主窗口写入数据
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('note:remote-update', patch);
+  }
+  // 文本变化时刷新托盘子菜单里显示的标题
+  if (patch.text !== undefined) {
+    const rec = noteWindows.get(patch.id);
+    if (rec) {
+      const t = (patch.text || '').trim().split('\n')[0].slice(0, 18) || '空白小纸条';
+      if (t !== rec.title) { rec.title = t; updateTrayMenu(); }
+    }
+  }
+});
+
+ipcMain.on('note:dock', (e, id) => dockNote(id));
+
+ipcMain.on('note:hide', (e, id) => {
+  const rec = getNoteWin(id);
+  if (rec) { rec.win.hide(); updateTrayMenu(); }
+});
+
+ipcMain.on('note:set-top', (e, id, on) => {
+  const rec = getNoteWin(id);
+  if (!rec) return;
+  rec.alwaysOnTop = !!on;
+  rec.win.setAlwaysOnTop(!!on);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('note:remote-update', { id, alwaysOnTop: !!on });
+  }
+});
+
+// 拖动：记录鼠标与窗口左上角的偏移，move 时整体平移
+ipcMain.on('note:drag-start', (e, id, sx, sy) => {
+  const rec = getNoteWin(id);
+  if (!rec) return;
+  const b = rec.win.getBounds();
+  rec.drag = { dx: sx - b.x, dy: sy - b.y };
+});
+
+ipcMain.on('note:drag-move', (e, id, sx, sy) => {
+  const rec = getNoteWin(id);
+  if (!rec || !rec.drag) return;
+  const b = rec.win.getBounds();
+  rec.win.setBounds({ x: Math.round(sx - rec.drag.dx), y: Math.round(sy - rec.drag.dy), width: b.width, height: b.height });
+  // 实时反馈是否可以收回
+  const ready = isOverMainWindow(sx, sy);
+  if (ready !== rec.drag.lastReady) {
+    rec.drag.lastReady = ready;
+    rec.win.webContents.send('note:dock-ready', ready);
+  }
+});
+
+ipcMain.on('note:drag-end', (e, id, sx, sy) => {
+  const rec = getNoteWin(id);
+  if (!rec) return;
+  const wasDragging = !!rec.drag;
+  rec.drag = null;
+  if (!wasDragging) return;
+  rec.win.webContents.send('note:dock-ready', false);
+  if (isOverMainWindow(sx, sy)) {
+    dockNote(id);          // 拖回主窗口 → 收回
+  } else {
+    // 记住新位置
+    const b = rec.win.getBounds();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('note:remote-update', { id, screenX: b.x, screenY: b.y });
+    }
+  }
+});
+
+// 缩放
+ipcMain.on('note:resize-start', (e, id, sx, sy) => {
+  const rec = getNoteWin(id);
+  if (!rec) return;
+  const b = rec.win.getBounds();
+  rec.resize = { sx, sy, w: b.width, h: b.height };
+});
+
+ipcMain.on('note:resize-move', (e, id, sx, sy) => {
+  const rec = getNoteWin(id);
+  if (!rec || !rec.resize) return;
+  const r = rec.resize;
+  const b = rec.win.getBounds();
+  rec.win.setBounds({
+    x: b.x, y: b.y,
+    width: Math.max(NOTE_MIN_W, Math.round(r.w + (sx - r.sx))),
+    height: Math.max(NOTE_MIN_H, Math.round(r.h + (sy - r.sy)))
+  });
+});
+
+ipcMain.on('note:resize-end', (e, id) => {
+  const rec = getNoteWin(id);
+  if (!rec) return;
+  rec.resize = null;
+  const b = rec.win.getBounds();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('note:remote-update', { id, width: b.width, height: b.height });
+  }
+});
+
+// 主窗口改了内容 → 同步到对应小纸条
+ipcMain.on('note:push-update', (e, patch) => {
+  const rec = getNoteWin(patch.id);
+  if (rec) rec.win.webContents.send('note:external-update', patch);
+});
+
+// 主窗口删除了便签 → 关掉对应小纸条
+ipcMain.on('note:destroy', (e, id) => {
+  const rec = getNoteWin(id);
+  if (rec) rec.win.destroy();
+  noteWindows.delete(id);
+  updateTrayMenu();
+});
+
+// 主窗口启动后恢复上次弹出的小纸条
+ipcMain.on('note:restore-batch', (e, list) => {
+  (list || []).forEach(p => popoutNote(p));
+});
 
 /* ---------- IPC：窗口控制 ---------- */
 ipcMain.on('win:minimize', () => { if (mainWindow) mainWindow.minimize(); });
@@ -273,8 +541,26 @@ ipcMain.handle('wallpaper:delete', async (event, id) => {
 /* ---------- 应用生命周期 ---------- */
 loadSettings();
 
+// 协议只需注册一次（小纸条窗口同样依赖 app://）
+function registerProtocols() {
+  // 把 app://app/* 映射到应用目录（asar 内同样可读）
+  protocol.registerFileProtocol('app', (request, callback) => {
+    const url = request.url.replace('app://app/', '');
+    callback({ path: path.join(__dirname, url) });
+  });
+
+  // 把 wp://wp/* 映射到 wallpapers 目录（用于背景图片）
+  protocol.registerFileProtocol('wp', (request, callback) => {
+    const url = request.url.replace('wp://wp/', '');
+    const file = path.join(WALLPAPERS_DIR, decodeURIComponent(url));
+    if (!file.startsWith(WALLPAPERS_DIR + path.sep)) return callback({ error: -10 });
+    callback({ path: file });
+  });
+}
+
 app.whenReady().then(() => {
   ensureWallpapersDir();
+  registerProtocols();
   createWindow();
   createTray();
   app.setLoginItemSettings({ openAtLogin: settings.startWithSystem });
